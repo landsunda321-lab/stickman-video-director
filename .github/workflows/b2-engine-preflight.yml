@@ -29,6 +29,13 @@ jobs:
           cache: npm
           cache-dependency-path: skills/directing-stickman-videos/package-lock.json
 
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+          ffprobe -version
+
       - name: Install engine dependencies
         working-directory: skills/directing-stickman-videos
         run: npm ci --no-audit --no-fund
