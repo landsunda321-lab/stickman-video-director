@@ -1,0 +1,110 @@
+name: Stickman Render Smoke Test
+
+on:
+  push:
+    paths:
+      - ".github/workflows/render-smoke-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: skills/directing-stickman-videos/package-lock.json
+
+      - name: Install FFmpeg
+        shell: bash
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+
+      - name: Install rendering dependencies
+        working-directory: skills/directing-stickman-videos
+        run: npm ci --no-audit --no-fund
+
+      - name: Render animated stickman MP4
+        working-directory: skills/directing-stickman-videos
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/stickman-smoke/frames" "$RUNNER_TEMP/stickman-smoke/output"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { createCanvas } from '@napi-rs/canvas';
+
+          const root = process.env.RUNNER_TEMP + '/stickman-smoke';
+          const frames = path.join(root, 'frames');
+          const W = 1280, H = 720, fps = 30, total = 90;
+          const canvas = createCanvas(W, H);
+          const ctx = canvas.getContext('2d');
+
+          function line(x1,y1,x2,y2,width=7,color='#302b27') {
+            ctx.strokeStyle=color; ctx.lineWidth=width; ctx.lineCap='round';
+            ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+          }
+          for (let i=0;i<total;i++) {
+            const t=i/fps, bob=Math.sin(t*5)*7, x=280+t*185;
+            ctx.fillStyle='#F4EFE4'; ctx.fillRect(0,0,W,H);
+            // warm illustrated environment with depth layers
+            ctx.fillStyle='#E5D8C4'; ctx.fillRect(0,530,W,190);
+            ctx.fillStyle='#D6C7AE'; ctx.fillRect(0,505,W,25);
+            ctx.fillStyle='#DCE4D4'; ctx.beginPath(); ctx.arc(1040,170,95,0,Math.PI*2); ctx.fill();
+            ctx.fillStyle='#B7C9B2'; ctx.fillRect(900,390,230,115);
+            ctx.fillStyle='#B96F55'; ctx.fillRect(930,335,170,55);
+            // desk and paper card
+            ctx.fillStyle='#B9875D'; ctx.fillRect(570,445,300,20);
+            ctx.fillStyle='#FDFBF5'; ctx.fillRect(640,355,145,88);
+            ctx.strokeStyle='#C9BDAA'; ctx.lineWidth=3; ctx.strokeRect(640,355,145,88);
+            ctx.fillStyle='#718A75'; ctx.fillRect(660,375,100,10);
+            ctx.fillStyle='#C47B62'; ctx.fillRect(660,397,68,9);
+            // stickman: white round head, dot eyes, thin dark ink
+            const headY=315+bob;
+            ctx.fillStyle='#FFFDF8'; ctx.beginPath(); ctx.arc(x,headY,42,0,Math.PI*2); ctx.fill();
+            ctx.strokeStyle='#302b27'; ctx.lineWidth=5; ctx.stroke();
+            ctx.fillStyle='#302b27'; ctx.beginPath(); ctx.arc(x-13,headY-4,4,0,Math.PI*2); ctx.arc(x+13,headY-4,4,0,Math.PI*2); ctx.fill();
+            line(x,headY+42,x,455+bob,7);
+            line(x,365+bob,x-42,410+bob,7);
+            line(x,365+bob,x+48,390+bob,7);
+            line(x,455+bob,x-35,520+bob,7);
+            line(x,455+bob,x+38,520+bob,7);
+            // semantic caption card
+            ctx.fillStyle='#FFFCF4'; ctx.fillRect(360,585,560,72);
+            ctx.strokeStyle='#D8CDBB'; ctx.lineWidth=2; ctx.strokeRect(360,585,560,72);
+            ctx.fillStyle='#38382F'; ctx.font='bold 34px sans-serif'; ctx.textAlign='center';
+            ctx.fillText(i<30?'BELAJAR':i<60?'BERPIKIR KRITIS':'MEMBANGUN PERUBAHAN',640,632);
+            fs.writeFileSync(path.join(frames, `frame-${String(i).padStart(4,'0')}.png`), canvas.toBuffer('image/png'));
+          }
+          console.log(`Rendered ${total} PNG frames at ${W}x${H}, ${fps} fps.`);
+          NODE
+
+          ffmpeg -y -framerate 30 -i "$RUNNER_TEMP/stickman-smoke/frames/frame-%04d.png" \
+            -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=3" \
+            -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 128k \
+            -shortest "$RUNNER_TEMP/stickman-smoke/output/stickman-smoke-test.mp4"
+
+          ffprobe -v error -show_entries format=duration,size:stream=codec_name,width,height,r_frame_rate \
+            -of json "$RUNNER_TEMP/stickman-smoke/output/stickman-smoke-test.mp4" | tee "$RUNNER_TEMP/stickman-smoke/output/probe.json"
+
+      - name: Upload MP4 smoke-test artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stickman-render-smoke-test
+          path: ${{ runner.temp }}/stickman-smoke/output/
+          if-no-files-found: error
+          retention-days: 7
