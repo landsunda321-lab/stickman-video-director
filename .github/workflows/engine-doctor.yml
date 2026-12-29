@@ -1,0 +1,49 @@
+name: Stickman Engine Doctor
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout engine files
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            skills/directing-stickman-videos
+          sparse-checkout-cone-mode: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: skills/directing-stickman-videos/package-lock.json
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install engine dependencies
+        working-directory: skills/directing-stickman-videos
+        run: npm ci
+
+      - name: Run engine diagnostics
+        working-directory: skills/directing-stickman-videos
+        run: node scripts/autopilot.mjs doctor
+
+      - name: Upload diagnostic outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stickman-engine-diagnostics
+          path: |
+            skills/directing-stickman-videos/**/doctor*.json
+            skills/directing-stickman-videos/**/diagnostic*.log
+          if-no-files-found: ignore
