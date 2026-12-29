@@ -7,8 +7,14 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
-import {createCanvas} from '@napi-rs/canvas';
+import {createCanvas,GlobalFonts} from '@napi-rs/canvas';
+import {ROOT} from '../scripts/autopilot-core.mjs';
 import {planB4Typography,checkB4TypographyPaint,buildB4TypographyEvidence,verifyB4TypographyReview} from '../scripts/b4-typography-review.mjs';
+// The fixtures used to ask Skia for a system `sans-serif`. Linux runners have no
+// such family, so the synthetic title painted nothing and every paint check
+// failed for an environment reason. Use the bundled face so the fixture raster
+// is the same on macOS, Windows and Ubuntu.
+GlobalFonts.registerFromPath(path.join(ROOT,'assets/fonts/NotoSans.ttf'),'B4FixtureSans');
 
 const ffmpeg=process.env.FFMPEG||'ffmpeg',ffprobe=process.env.FFPROBE||'ffprobe';
 const hash=f=>crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
@@ -27,10 +33,10 @@ function drawFixture(p,{staticBody=false,staticCaption=false,movingBackground=fa
     if(show('body-title')){
       const x=subtleSettle?15:staticBody?20:t<.25?5+60*t:t<.5?20-(t-.25)*20:15;
       ctx.save();if(subtleSettle){const scale=staticBody?1:1+.035*(1-Math.min(1,t/.5));ctx.translate(130,70);ctx.scale(scale,scale);ctx.translate(-130,-70);}
-      ctx.globalAlpha=staticBody||subtleSettle?1:Math.min(1,.4+t*2.4);ctx.font='bold 25px sans-serif';ctx.fillStyle='#f9ebd4';ctx.fillText('A REAL CHANGE',x+15,70);ctx.restore();
+      ctx.globalAlpha=staticBody||subtleSettle?1:Math.min(1,.4+t*2.4);ctx.font='bold 25px B4FixtureSans';ctx.fillStyle='#f9ebd4';ctx.fillText('A REAL CHANGE',x+15,70);ctx.restore();
     }
     for(const [i,c] of p.captions.entries())if(t>=c.start&&t<c.end&&show('caption-'+i)){
-      const q=staticCaption===true||staticCaption===i?1:Math.min(1,(t-c.start)/.16);ctx.globalAlpha=q;ctx.font='11px sans-serif';ctx.fillStyle='#f9f5ed';ctx.fillText(c.text,55,164+(1-q)*3);ctx.globalAlpha=1;
+      const q=staticCaption===true||staticCaption===i?1:Math.min(1,(t-c.start)/.16);ctx.globalAlpha=q;ctx.font='11px B4FixtureSans';ctx.fillStyle='#f9f5ed';ctx.fillText(c.text,55,164+(1-q)*3);ctx.globalAlpha=1;
     }
     return canvas;
   };
@@ -143,7 +149,7 @@ test('portrait acceptance requires phone-size normal-speed source playback with 
 
 test('physical environment digits retain complete coverage, four-phase visibility and all six independent checks',async t=>{
   const f=fixture(t),p=f.p;p.base=f.dir;
-  const mark=createCanvas(40,50),ctx=mark.getContext('2d');ctx.fillStyle='#814332';ctx.fillRect(0,0,40,50);ctx.fillStyle='#fff1d4';ctx.font='bold 32px sans-serif';ctx.fillText('7',9,38);fs.writeFileSync(path.join(f.dir,'physical-number.png'),mark.toBuffer('image/png'));
+  const mark=createCanvas(40,50),ctx=mark.getContext('2d');ctx.fillStyle='#814332';ctx.fillRect(0,0,40,50);ctx.fillStyle='#fff1d4';ctx.font='bold 32px B4FixtureSans';ctx.fillText('7',9,38);fs.writeFileSync(path.join(f.dir,'physical-number.png'),mark.toBuffer('image/png'));
   p.shots[0].layers.push({id:'machine-panel',type:'image',path:'physical-number.png'});
   const entry={id:'machine-number',shot:0,layer_id:'machine-panel',text:'7',role:'environment_marking',classification_reason:'The digit is printed on a fixed metal machine panel as its physical identifier, not a title, rule, warning or instruction.',region:{x:1040,y:190,w:180,h:220},times:{entry:0,mid:.25,settled:.5,hold:17/12}};
   p.typography.image_text=[entry];
