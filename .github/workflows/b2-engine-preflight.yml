@@ -57,7 +57,7 @@ jobs:
       - name: Run B2 and shared B-style regression tests
         working-directory: skills/directing-stickman-videos
         run: |
-          node --test \
+          node --test --test-name-pattern='^(?!B1 )' \
             tests/b-acting.test.mjs \
             tests/b-art-direction.test.mjs \
             tests/b-art-preparation.test.mjs \
