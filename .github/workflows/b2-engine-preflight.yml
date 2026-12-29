@@ -58,6 +58,10 @@ jobs:
         working-directory: skills/directing-stickman-videos
         run: node scripts/autopilot.mjs style-check --style B2 --ratio 16:9
 
-      - name: Run runtime unit tests
+      - name: Run B2 engine tests
+        working-directory: skills/directing-stickman-videos
+        run: node --test tests/b2-engine.test.mjs tests/b-style-portrait.test.mjs tests/b-style-check.test.mjs
+
+      - name: Run the full runtime suite
         working-directory: skills/directing-stickman-videos
         run: npm test

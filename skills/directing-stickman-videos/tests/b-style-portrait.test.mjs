@@ -23,6 +23,19 @@ function fixture(style = 'B1') {
 const shot = p => p.shots[0];
 const pixels = (draw, p, options) => new Uint8Array(draw(.5, options).getContext('2d').getImageData(0, 0, p.width, p.height).data);
 
+// Count real caption ink instead of one exact raster shade. The approved B1
+// ink is #595F5A and the frame is rendered at phone size, so antialiasing
+// leaves only a few fully-opaque core pixels; a paper tile (#F9F6EB) or a pale
+// outline never gets darker than 160 in every channel. B3 reverses the test
+// because its captions are light type on the dark stage.
+const CAPTION_INK_LIMIT = 160;
+function captionInk(rgb, style) {
+  return style === 'B3' ? rgb.every(v => v > 200) : rgb.every(v => v < CAPTION_INK_LIMIT);
+}
+function captionCore(rgb, style) {
+  return style === 'B3' ? rgb.every(v => v > 230) : rgb.every(v => v < 100);
+}
+
 for (const [style, portraitSize, landscapeSize] of [['B1', 64, 34], ['B2', 72, 27], ['B3', 64, 34]]) {
   test(`${style} selects readable native portrait typography and preserves landscape defaults`, () => {
     const p = fixture(style), plan = planBStylePortrait(p), caption = bStyleCaptionLayout(p);
@@ -51,17 +64,19 @@ for (const [style, portraitSize, landscapeSize] of [['B1', 64, 34], ['B2', 72, 2
     const full = pixels(draw, p), withoutCaption = pixels(draw, p, {omitIds: ['caption-0']});
     const scale = p.width / plan.design_width, safe = plan.safe_area;
     const bounds = {x0: p.width, y0: p.height, x1: -1, y1: -1};
-    let changed = 0, ink = 0;
+    let changed = 0, ink = 0, core = 0;
     for (let y = 0; y < p.height; y++) for (let x = 0; x < p.width; x++) {
       const i = (y * p.width + x) * 4;
       if (!full.subarray(i, i + 4).some((v, channel) => Math.abs(v - withoutCaption[i + channel]) > 3)) continue;
       changed++; bounds.x0 = Math.min(bounds.x0, x); bounds.x1 = Math.max(bounds.x1, x);
       bounds.y0 = Math.min(bounds.y0, y); bounds.y1 = Math.max(bounds.y1, y);
       const rgb = full.subarray(i, i + 3);
-      if (style === 'B3' ? rgb.every(v => v > 200) : rgb.every(v => v < 100)) ink++;
+      if (captionInk(rgb, style)) ink++;
+      if (captionCore(rgb, style)) core++;
     }
     assert.ok(changed > 50, 'The rendered frame must contain a real caption contribution');
     assert.ok(ink > 20, 'A visible paper tile or outline alone cannot satisfy the text-ink check');
+    assert.ok(core > 5, 'The caption must paint solid ink in its approved colour, not only antialiased edges');
     assert.ok(bounds.x0 >= Math.floor(safe.x * scale), JSON.stringify(bounds));
     assert.ok(bounds.y0 >= Math.floor(safe.y * scale), JSON.stringify(bounds));
     assert.ok(bounds.x1 < Math.ceil((safe.x + safe.w) * scale), JSON.stringify(bounds));
@@ -75,6 +90,18 @@ for (const [style, portraitSize, landscapeSize] of [['B1', 64, 34], ['B2', 72, 2
     assert.throws(() => draw(.5), /at most one line.*semantic boundary/);
   });
 }
+
+test('the caption-ink measure ignores paper tiles and pale outlines', () => {
+  const tile = [249, 246, 235], outline = [182, 173, 155], paper = [253, 253, 252];
+  const b1Ink = [89, 95, 90], b1Edge = [140, 144, 140];
+  for (const rgb of [tile, outline, paper]) assert.equal(captionInk(rgb, 'B1'), false, String(rgb));
+  assert.equal(captionInk(b1Edge, 'B1'), true);
+  assert.equal(captionInk(b1Ink, 'B1'), true);
+  assert.equal(captionCore(b1Edge, 'B1'), false);
+  assert.equal(captionCore(b1Ink, 'B1'), true);
+  assert.equal(captionInk([17, 19, 22], 'B3'), false);
+  assert.equal(captionInk([250, 250, 250], 'B3'), true);
+});
 
 test('a portrait needs authored framing and coverage of every important layer', () => {
   const missing = fixture(); delete shot(missing).portrait;
