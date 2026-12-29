@@ -1,0 +1,50 @@
+name: B2 Engine Preflight
+
+on:
+  push:
+    paths:
+      - ".github/workflows/b2-engine-preflight.yml"
+      - "skills/directing-stickman-videos/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  b2-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout engine
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            skills/directing-stickman-videos
+          sparse-checkout-cone-mode: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: skills/directing-stickman-videos/package-lock.json
+
+      - name: Install engine dependencies
+        working-directory: skills/directing-stickman-videos
+        run: npm ci --no-audit --no-fund
+
+      - name: Run engine doctor
+        working-directory: skills/directing-stickman-videos
+        run: node scripts/autopilot.mjs doctor
+
+      - name: Inspect B2 production route
+        working-directory: skills/directing-stickman-videos
+        run: node scripts/autopilot.mjs workflow --style B2 --ratio 16:9
+
+      - name: Verify B2 style references and production checks
+        working-directory: skills/directing-stickman-videos
+        run: node scripts/autopilot.mjs style-check --style B2 --ratio 16:9
+
+      - name: Run runtime unit tests
+        working-directory: skills/directing-stickman-videos
+        run: npm test
